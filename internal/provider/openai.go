@@ -30,7 +30,7 @@ func NewOpenAIEmbedProvider(baseURL, apiKey, model string, dims int) *OpenAIEmbe
 		apiKey:  apiKey,
 		model:   model,
 		dims:    dims,
-		client:  &http.Client{Timeout: 30 * time.Second},
+		client:  retrievalClient(baseURL, 30*time.Second),
 	}
 }
 
@@ -108,7 +108,7 @@ func NewOpenAIRerankProvider(baseURL, apiKey, model string) *OpenAIRerankProvide
 		baseURL: baseURL,
 		apiKey:  apiKey,
 		model:   model,
-		client:  &http.Client{Timeout: 10 * time.Second},
+		client:  retrievalClient(baseURL, 10*time.Second),
 	}
 }
 

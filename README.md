@@ -130,6 +130,14 @@ submodules and LFS, uses the host Git credential helper/SSH agent, and removes
 remote clone workspaces on completion. Source metadata records the redacted
 canonical identity, loader, and Git path/ref/revision where applicable.
 
+### Character relationships
+
+Clients can negotiate `story_relations_v1` to retrieve directed, time-filtered references from a fixed graph snapshot. A separate stateless endpoint checks selected drafts without publishing them. See the [contract and examples](docs/contracts/story-relations-v1.md) and [OpenAPI schemas](api/openapi.yaml).
+
+Clients that also need event roles, character knowledge and named promises can check `story_continuity_v1` in the same health response. A successful draft projection confirms execution with `continuity: true`, including when there is no matching evidence. No additional graph store or language model is required.
+
+Embedding and reranking clients allow up to one second to open a TCP connection to a loopback service. Existing request budgets and shorter caller deadlines still apply. Remote connection timeouts are unchanged. If vector generation fails, a snapshot with a ready graph and full-text index remains searchable for clients that allow degraded retrieval.
+
 ### 🔍 Retrieve from Knowledge Base
 
 ```bash

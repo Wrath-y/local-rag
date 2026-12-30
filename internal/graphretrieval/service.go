@@ -9,6 +9,7 @@ import (
 
 	"github.com/Wrath-y/local-rag/internal/graphquery"
 	"github.com/Wrath-y/local-rag/internal/graphsnapshot"
+	"github.com/Wrath-y/local-rag/internal/storygraph"
 )
 
 type Service struct {
@@ -49,6 +50,7 @@ func (s Service) Retrieve(ctx context.Context, namespace string, request Request
 	normalized.TruncationReasons = &result.TruncationReasons
 	var bm25Outcome, vectorOutcome StageOutcome
 	err := s.Repository.WithRetrievalRead(ctx, namespace, normalized.SnapshotVersion, func(view ReadView) error {
+		storyReader, _ := view.(storygraph.Reader)
 		if !normalized.Filters.Empty() {
 			filtered, ok := view.(MetadataCandidates)
 			if !ok {
@@ -99,6 +101,20 @@ func (s Service) Retrieve(ctx context.Context, namespace string, request Request
 			vectors = vectors[:normalized.SeedLimit]
 		}
 		seeds := Fuse(bm25, vectors, normalized.SeedLimit)
+		if normalized.RelationshipLimit > 0 {
+			if storyReader == nil {
+				return invalid("relationship_limit")
+			}
+			ids := make([]string, 0, len(seeds))
+			for _, seed := range seeds {
+				ids = append(ids, seed.NodeID)
+			}
+			links, err := storygraph.SelectPublished(ctx, storyReader, normalized.Filters, normalized.Query, ids, normalized.GraphDepth, normalized.RelationshipLimit)
+			if err != nil {
+				return err
+			}
+			result.Relationships = &links
+		}
 		result.Results, readErr = Expand(ctx, view, seeds, normalized)
 		return readErr
 	})

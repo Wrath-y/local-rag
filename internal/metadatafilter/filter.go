@@ -130,15 +130,21 @@ func (f Filter) Matches(raw json.RawMessage) bool {
 	if f.Empty() {
 		return true
 	}
+	return f.MatchingProperties(raw) != nil
+}
+
+// MatchingProperties exposes the same decoded, filtered metadata to readers
+// that need additional fields, without parsing a record twice.
+func (f Filter) MatchingProperties(raw json.RawMessage) map[string]any {
 	var props map[string]any
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
 	if d.Decode(&props) != nil || props == nil {
-		return false
+		return nil
 	}
 	for _, c := range f.All {
 		if !match(c, props[c.Field]) {
-			return false
+			return nil
 		}
 	}
 	for _, group := range f.Any {
@@ -150,10 +156,10 @@ func (f Filter) Matches(raw json.RawMessage) bool {
 			}
 		}
 		if !ok {
-			return false
+			return nil
 		}
 	}
-	return true
+	return props
 }
 
 func match(c Condition, value any) bool {

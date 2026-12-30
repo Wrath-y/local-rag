@@ -59,6 +59,7 @@ docs/*
 !docs/contracts/
 docs/contracts/*
 !docs/contracts/graph-snapshot-hash-v1/
+!docs/contracts/story-relations-v1.md
 openspec
 
 # Go build artifacts

@@ -29,7 +29,7 @@ func NewLocalEmbedProvider(baseURL, model string, dims int) *LocalEmbedProvider 
 		baseURL: baseURL,
 		model:   model,
 		dims:    dims,
-		client:  &http.Client{Timeout: 30 * time.Second},
+		client:  retrievalClient(baseURL, 30*time.Second),
 	}
 }
 
@@ -111,7 +111,7 @@ func NewLocalRerankProvider(baseURL, model string) *LocalRerankProvider {
 	return &LocalRerankProvider{
 		baseURL: baseURL,
 		model:   model,
-		client:  &http.Client{Timeout: 10 * time.Second},
+		client:  retrievalClient(baseURL, 10*time.Second),
 	}
 }
 

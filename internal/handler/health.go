@@ -12,6 +12,7 @@ import (
 	"github.com/Wrath-y/local-rag/internal/observe"
 	"github.com/Wrath-y/local-rag/internal/operability"
 	"github.com/Wrath-y/local-rag/internal/store"
+	"github.com/Wrath-y/local-rag/internal/storygraph"
 )
 
 // Health returns a bounded, side-effect-free compatibility document. It never
@@ -56,7 +57,7 @@ func (h *Handler) Health(c *gin.Context) {
 	if h.deps.Stores != nil && h.deps.Stores.Store() != nil && h.deps.Stores.Store().GraphUnavailable() == nil {
 		namespaceState = operability.CapabilityAvailable
 	}
-	document := operability.Registry{Status: status, Capabilities: []operability.Capability{{Name: metadatafilter.Capability, State: inputs.CoreGraphQuery}, {Name: store.NamespaceLifecycleCapability, State: namespaceState}, {Name: graphsnapshot.ConditionalActivationCapability, State: conditionalState}, {Name: "snapshot_lifecycle", State: operability.CapabilityAvailable}, {Name: "traverse", State: operability.CapabilityAvailable}, {Name: "paths", State: operability.CapabilityAvailable}, {Name: "task_polling", State: operability.CapabilityAvailable}, {Name: "rebuild", State: operability.CapabilityDegraded}, {Name: "bm25", State: operability.CapabilityAvailable}, {Name: "vector", State: vectorState}}, Limits: limits, Dependencies: dependencies}.Document()
+	document := operability.Registry{Status: status, Capabilities: []operability.Capability{{Name: storygraph.Capability, State: inputs.CoreGraphQuery}, {Name: storygraph.ContinuityCapability, State: inputs.CoreGraphQuery}, {Name: metadatafilter.Capability, State: inputs.CoreGraphQuery}, {Name: store.NamespaceLifecycleCapability, State: namespaceState}, {Name: graphsnapshot.ConditionalActivationCapability, State: conditionalState}, {Name: "snapshot_lifecycle", State: operability.CapabilityAvailable}, {Name: "traverse", State: operability.CapabilityAvailable}, {Name: "paths", State: operability.CapabilityAvailable}, {Name: "task_polling", State: operability.CapabilityAvailable}, {Name: "rebuild", State: operability.CapabilityDegraded}, {Name: "bm25", State: operability.CapabilityAvailable}, {Name: "vector", State: vectorState}}, Limits: limits, Dependencies: dependencies}.Document()
 	code := http.StatusOK
 	if status == operability.HealthUnavailable {
 		code = http.StatusServiceUnavailable

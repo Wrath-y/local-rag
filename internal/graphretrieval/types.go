@@ -5,11 +5,12 @@ package graphretrieval
 
 import (
 	"context"
-	"github.com/Wrath-y/local-rag/internal/metadatafilter"
 	"sort"
 
 	"github.com/Wrath-y/local-rag/internal/graphquery"
 	"github.com/Wrath-y/local-rag/internal/graphsnapshot"
+	"github.com/Wrath-y/local-rag/internal/metadatafilter"
+	"github.com/Wrath-y/local-rag/internal/storygraph"
 )
 
 const (
@@ -23,6 +24,7 @@ const (
 )
 
 type Request struct {
+	RelationshipLimit int                   `json:"relationship_limit,omitempty"`
 	Query             string                `json:"query"`
 	Filters           metadatafilter.Filter `json:"filters,omitempty"`
 	SnapshotVersion   string                `json:"snapshot_version,omitempty"`
@@ -43,7 +45,8 @@ type Filter struct {
 }
 
 type NormalizedRequest struct {
-	Query string
+	RelationshipLimit int
+	Query             string
 	Filter
 	SeedLimit         int
 	ResultLimit       int
@@ -162,17 +165,18 @@ type Result struct {
 }
 
 type RetrievalResult struct {
-	Truncated               bool                `json:"truncated"`
-	TruncationReasons       []string            `json:"truncation_reasons"`
-	ResolvedSnapshotVersion string              `json:"resolved_snapshot_version"`
-	ContentHash             string              `json:"content_hash"`
-	ModeUsed                string              `json:"mode_used"`
-	Degraded                bool                `json:"degraded"`
-	Warnings                []Warning           `json:"warnings"`
-	FTSGeneration           *GenerationIdentity `json:"fts_generation,omitempty"`
-	VectorGeneration        *GenerationIdentity `json:"vector_generation,omitempty"`
-	Rerank                  StageOutcome        `json:"rerank"`
-	Results                 []Result            `json:"results"`
+	Relationships           *storygraph.Published `json:"relationships,omitempty"`
+	Truncated               bool                  `json:"truncated"`
+	TruncationReasons       []string              `json:"truncation_reasons"`
+	ResolvedSnapshotVersion string                `json:"resolved_snapshot_version"`
+	ContentHash             string                `json:"content_hash"`
+	ModeUsed                string                `json:"mode_used"`
+	Degraded                bool                  `json:"degraded"`
+	Warnings                []Warning             `json:"warnings"`
+	FTSGeneration           *GenerationIdentity   `json:"fts_generation,omitempty"`
+	VectorGeneration        *GenerationIdentity   `json:"vector_generation,omitempty"`
+	Rerank                  StageOutcome          `json:"rerank"`
+	Results                 []Result              `json:"results"`
 }
 
 // EmbeddingProvider is intentionally minimal. The caller provides the

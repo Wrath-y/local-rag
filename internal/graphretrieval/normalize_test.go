@@ -4,9 +4,33 @@ import (
 	"testing"
 
 	"github.com/Wrath-y/local-rag/internal/graphsnapshot"
+	"github.com/Wrath-y/local-rag/internal/metadatafilter"
 )
 
 func pointer(value int) *int { return &value }
+
+func TestRelationshipProjectionRequiresPinnedFilteredExplicitScope(t *testing.T) {
+	allowed := Request{Query: "顾青", SnapshotVersion: "v1", RelationshipLimit: 12, Filters: metadatafilter.Filter{All: []metadatafilter.Condition{{Field: "confirmation", Op: "eq", Value: "confirmed"}}}}
+	got, err := Normalize(allowed)
+	if err != nil || got.RelationshipLimit != 12 {
+		t.Fatal(err, got)
+	}
+	for _, alter := range []func(*Request){
+		func(q *Request) { q.RelationshipLimit = -1 },
+		func(q *Request) { q.RelationshipLimit = 33 },
+		func(q *Request) { q.Filters = metadatafilter.Filter{} },
+		func(q *Request) { q.SnapshotVersion = "" },
+		func(q *Request) { q.NodeTypes = []string{"person"} },
+		func(q *Request) { q.EdgeTypes = []string{"结盟"} },
+		func(q *Request) { q.RelationshipKinds = []string{"explicit", "inferred"} },
+	} {
+		in := allowed
+		alter(&in)
+		if _, problem := Normalize(in); problem == nil {
+			t.Fatal("unbounded relationship request", in)
+		}
+	}
+}
 
 func TestNormalizeAppliesStrictDefaultsAndCanonicalFilters(t *testing.T) {
 	normalized, graphErr := Normalize(Request{Query: "  find this  ", NodeTypes: []string{"z", "A"}})

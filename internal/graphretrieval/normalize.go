@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Wrath-y/local-rag/internal/graphsnapshot"
+	"github.com/Wrath-y/local-rag/internal/storygraph"
 )
 
 func DecodeRequest(body []byte) (Request, *graphsnapshot.Error) {
@@ -39,7 +40,10 @@ func Normalize(request Request) (NormalizedRequest, *graphsnapshot.Error) {
 	if graphErr != nil {
 		return NormalizedRequest{}, graphErr
 	}
-	return NormalizedRequest{Query: query, Filter: filter, SeedLimit: seedLimit, ResultLimit: resultLimit, GraphDepth: depth}, nil
+	if request.RelationshipLimit < 0 || request.RelationshipLimit > storygraph.MaxResults || request.RelationshipLimit > 0 && (filter.SnapshotVersion == "" || filter.Filters.Empty() || len(filter.NodeTypes) > 0 || len(filter.EdgeTypes) > 0 || len(filter.RelationshipKinds) != 1 || filter.RelationshipKinds[0] != "explicit") {
+		return NormalizedRequest{}, invalid("relationship_limit")
+	}
+	return NormalizedRequest{Query: query, Filter: filter, SeedLimit: seedLimit, ResultLimit: resultLimit, GraphDepth: depth, RelationshipLimit: request.RelationshipLimit}, nil
 }
 
 func normalizeFilter(request Request) (Filter, *graphsnapshot.Error) {

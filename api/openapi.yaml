@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
   title: Local RAG Graph Snapshot Lifecycle API
-  version: 1.2.0
+  version: 1.4.0
   description: >-
-    按 namespace 隔离的不可变图快照生命周期接口。API 1.2.0 新增 namespace_lifecycle_v1，保留图 schema 1.0 的哈希语义；
+    按 namespace 隔离的不可变图快照生命周期接口。支持可选的 story_relations_v1 和 story_continuity_v1，保留图 schema 1.0 的哈希语义。
     完整图物化、来源校验、空集合、Unicode 和数值规则及固定夹具见
     [Graph Snapshot Hash Contract](../docs/contracts/graph-snapshot-hash-v1/README.md)。
 paths:
@@ -110,6 +110,34 @@ paths:
             schema: { $ref: '#/components/schemas/PathsRequest' }
       responses:
         '200': { description: Deterministic path result, content: { application/json: { schema: { $ref: '#/components/schemas/PathsResult' } } } }
+        default: { $ref: '#/components/responses/GraphError' }
+  /v1/graphs/{namespace}/draft-context:
+    parameters:
+      - $ref: '#/components/parameters/Namespace'
+    post:
+      operationId: projectStoryDrafts
+      description: 无状态处理来稿。请求最多 12 MiB，其中新增正文最多 2 MiB。既不读取正式关系也不写入快照。需协商 story_relations_v1。知情、事件角色和承诺字段还需 story_continuity_v1。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StoryDraftRequest' }
+      responses:
+        '200': { description: Ordered draft references, content: { application/json: { schema: { $ref: '#/components/schemas/StoryDraftResult' } } } }
+        default: { $ref: '#/components/responses/GraphError' }
+  /v1/graphs/{namespace}/story-policy:
+    parameters:
+      - $ref: '#/components/parameters/Namespace'
+    post:
+      operationId: checkStoryPolicy
+      description: 只根据输入中的角色与短引文返回发布规则、无歧义别名和需核实的声明。请求最多 1 MiB。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StoryPolicyRequest' }
+      responses:
+        '200': { description: Story publication policy, content: { application/json: { schema: { $ref: '#/components/schemas/StoryPolicy' } } } }
         default: { $ref: '#/components/responses/GraphError' }
   /v1/graphs/{namespace}/retrieve:
     parameters:
@@ -479,7 +507,7 @@ components:
         supported_schema_versions: { type: array, items: { type: string } }
         capabilities:
           type: array
-          description: conditional_activation_v1 must be available before a caller uses expected_active_version or active/query; service_version alone does not establish compatibility.
+          description: Require conditional_activation_v1 for conditional activation and story_relations_v1 for story-policy, draft-context or relationship_limit. Negotiate by capability name and state.
           items: { $ref: '#/components/schemas/HealthState' }
         limits: { type: array, items: { $ref: '#/components/schemas/Limit' } }
         dependencies: { type: array, items: { $ref: '#/components/schemas/HealthState' } }
@@ -634,6 +662,352 @@ components:
         edges: { type: array, items: { $ref: '#/components/schemas/Edge' } }
         truncated: { type: boolean }
         truncation_reasons: { type: array, items: { $ref: '#/components/schemas/TruncationReason' } }
+    StoryName:
+      type: object
+      additionalProperties: false
+      required: [canonical]
+      properties:
+        canonical: { type: string, minLength: 1, description: Up to 512 UTF-8 bytes }
+        aliases: { type: array, maxItems: 64, items: { type: string, description: Up to 512 UTF-8 bytes } }
+    StoryLink:
+      type: object
+      required: [from, type, to]
+      properties:
+        from: { type: string, minLength: 1 }
+        type: { type: string, minLength: 1 }
+        to: { type: string, minLength: 1 }
+    StorySpan:
+      type: object
+      description: Zero-based Unicode code point interval including start and excluding end.
+      required: [quote, start, end]
+      properties:
+        quote: { type: string, minLength: 1, maxLength: 160 }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, maximum: 100000 }
+    StoryEvidence:
+      allOf:
+        - { $ref: '#/components/schemas/StoryLink' }
+        - { $ref: '#/components/schemas/StorySpan' }
+        - type: object
+          properties:
+            scene: { type: boolean, description: Momentary interaction excluded from expansion and identity comparisons. }
+    StoryItem:
+      allOf:
+        - { $ref: '#/components/schemas/StorySpan' }
+        - type: object
+          required: [item, action]
+          properties:
+            item: { type: string }
+            action: { type: string }
+            actor: { type: string }
+            receiver: { type: string }
+    StoryForm:
+      allOf:
+        - { $ref: '#/components/schemas/StorySpan' }
+        - type: object
+          required: [name, word]
+          properties:
+            name: { type: string }
+            word: { type: string, enum: [他, 她] }
+    StoryReceipt:
+      type: object
+      required: [quote, start, end]
+      description: A named recipient handling money. This is not a separate payment.
+      properties:
+        quote: { type: string, maxLength: 32 }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, maximum: 100000 }
+    StoryPayment:
+      type: object
+      required: [from, to, amount, action, quote, start, end]
+      additionalProperties: false
+      description: One literal transfer between two named participants. Amount preserves the exact written numeral and unit. This does not establish a balance.
+      properties:
+        from: { type: string, minLength: 2, maxLength: 6 }
+        to: { type: string, minLength: 2, maxLength: 6 }
+        amount: { type: string, minLength: 2, maxLength: 16 }
+        pool: { type: string, maxLength: 16, description: Original sum when the sentence explicitly counts a payment from a specific pile of money. }
+        action: { type: string, minLength: 1 }
+        quote: { type: string, minLength: 1, maxLength: 140 }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, maximum: 100000 }
+        near_end: { type: boolean, description: Transfer ends in the last 360 Unicode code points. }
+        receipt: { $ref: '#/components/schemas/StoryReceipt' }
+    StoryStyleUse:
+      type: object
+      required: [word, positions]
+      properties:
+        word: { type: string, minLength: 2, maxLength: 12 }
+        positions: { type: array, minItems: 1, maxItems: 12, items: { type: integer, minimum: 0, maximum: 99999 } }
+    StoryStyleRepeat:
+      type: object
+      required: [word, count, refs]
+      properties:
+        word: { type: string, minLength: 2, maxLength: 12 }
+        count: { type: integer, minimum: 3, maximum: 48 }
+        refs: { type: array, minItems: 2, maxItems: 4, items: { $ref: '#/components/schemas/StoryReference' } }
+    StoryExpense:
+      type: object
+      required: [kind, person, purpose, amount, quote, start, end]
+      properties:
+        kind: { type: string, enum: [amount, shortfall, funded, unpaid, settled, returned] }
+        person: { type: string, minLength: 2, maxLength: 6 }
+        agent: { type: string, minLength: 2, maxLength: 6 }
+        purpose: { type: string, maxLength: 8 }
+        period: { type: string, maxLength: 10 }
+        amount: { type: string, maxLength: 20 }
+        quote: { type: string, maxLength: 100 }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, maximum: 100000 }
+    StoryPledgeEvent:
+      type: object
+      additionalProperties: false
+      required: [kind, actor, receiver, item, action, family, quote, start, end]
+      properties:
+        kind: { type: string, enum: [promise, delivery] }
+        actor: { type: string, minLength: 2, maxLength: 6 }
+        receiver: { type: string, minLength: 2, maxLength: 6 }
+        item: { type: string, minLength: 2, maxLength: 24 }
+        action: { type: string, minLength: 2, maxLength: 4 }
+        family: { type: string, enum: [return, deliver, pay, forward, gift, lend] }
+        when: { type: string, maxLength: 16, description: Original time expression, never interpreted as a chapter deadline. }
+        quote: { type: string, maxLength: 140 }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, maximum: 100000 }
+    StoryPledge:
+      type: object
+      additionalProperties: false
+      required: [opened]
+      properties:
+        opened: { $ref: '#/components/schemas/StoryReference' }
+        fulfilled: { $ref: '#/components/schemas/StoryReference' }
+        task: { type: string, maxLength: 160, description: Exact explicit chapter request for a unique earlier promise. }
+        uncertain: { type: boolean, description: An incomplete projection prevents a reliable comparison. }
+    StoryTrace:
+      type: object
+      required: [kind, actor, topic, quote, start, end]
+      description: A local observation of an event role or a person's knowledge. Claims, suspicions and hearsay remain uncertain.
+      properties:
+        kind: { type: string, enum: [listed, role, claim, introduction, unaware, knows, prior_knowledge, learned, witness, hearsay, guess] }
+        actor: { type: string, maxLength: 24 }
+        topic: { type: string, maxLength: 40 }
+        quote: { type: string, maxLength: 160 }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, maximum: 100000 }
+    StoryRoleDenial:
+      type: object
+      required: [topic, quote, start, end]
+      properties:
+        topic: { type: string, maxLength: 16 }
+        quote: { type: string, maxLength: 32 }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, maximum: 100000 }
+    StoryAssignedAction:
+      type: object
+      description: Explicit actor for a requested action. The observed name may differ from the expected actor. An absent observation is inconclusive.
+      required: [task, origin, actor, quote, start, end]
+      properties:
+        task: { type: string, maxLength: 16 }
+        origin: { type: string, enum: [premise, chapter_task] }
+        actor: { type: string, maxLength: 24 }
+        quote: { type: string, maxLength: 80 }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, maximum: 8000 }
+        observed: { $ref: '#/components/schemas/StoryObjectProof' }
+    StoryObjectCheck:
+      type: object
+      description: Literal chapter request, optionally backed by a span from the current full text. Opportunity never denotes a completed action.
+      required: [kind, task, item]
+      properties:
+        kind: { type: string, enum: [opportunity, destination] }
+        task: { type: string, maxLength: 80 }
+        item: { type: string, maxLength: 24 }
+        action: { type: string, maxLength: 12, description: Requested verb for an opportunity. }
+        proof: { $ref: '#/components/schemas/StoryObjectProof' }
+    StoryObjectProof:
+      type: object
+      required: [version, name, quote, start, end]
+      properties:
+        version: { type: string, maxLength: 128 }
+        name: { type: string, maxLength: 24 }
+        quote: { type: string, maxLength: 160 }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, maximum: 100000 }
+    StoryRoleCheck:
+      type: object
+      required: [phrase, term]
+      properties:
+        phrase: { type: string, maxLength: 100, description: Literal joint identity question or disputed role in the chapter task. }
+        denial: { $ref: '#/components/schemas/StoryRoleDenial' }
+        term: { type: string, maxLength: 16, description: One requested role within the phrase. }
+        index: { type: integer, minimum: 0, maximum: 5, description: Optional index of one unambiguous current record or narrative assertion. }
+    StoryRoleAnswer:
+      type: object
+      required: [index, term]
+      properties:
+        index: { type: integer, minimum: 0, maximum: 5, description: Index of a unique labelled entry in the current draft's traces. }
+        term: { type: string, maxLength: 16, description: Exact role name used by the chapter task. }
+    StorySource:
+      type: object
+      description: Send new text with absent or null links, or send the prior response for exactly the same version, number, hash and character settings.
+      additionalProperties: false
+      required: [version, number, hash]
+      properties:
+        number: { type: integer, minimum: 1, maximum: 1000 }
+        version: { type: string, minLength: 1, maxLength: 128 }
+        hash: { type: string, pattern: '^[a-f0-9]{64}$' }
+        text: { type: string, maxLength: 100000 }
+        links: { type: array, nullable: true, maxItems: 16, items: { $ref: '#/components/schemas/StoryEvidence' } }
+        forms: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/StoryForm' } }
+        items: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/StoryItem' } }
+        items_clipped: { type: boolean }
+        payments: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/StoryPayment' } }
+        payments_clipped: { type: boolean }
+        traces: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/StoryTrace' } }
+        traces_clipped: { type: boolean }
+        denials: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/StoryRoleDenial' } }
+        denials_clipped: { type: boolean }
+        expenses: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/StoryExpense' } }
+        expenses_clipped: { type: boolean }
+        pledge_events: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/StoryPledgeEvent' } }
+        pledges_clipped: { type: boolean }
+        style_uses: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/StoryStyleUse' } }
+        truncated: { type: boolean }
+    StoryDraftRequest:
+      type: object
+      additionalProperties: false
+      description: Provide ordered sources or a premise. With check_last the last source is the candidate and cannot be returned as previous evidence.
+      properties:
+        query: { type: string, maxLength: 4000 }
+        premise: { type: string, maxLength: 8000 }
+        chapter_task: { type: string, maxLength: 512, description: With story_continuity_v1 the current task alone is sufficient to request coordinated role questions before drafting. }
+        cast: { type: string, maxLength: 512 }
+        characters: { type: array, nullable: true, maxItems: 500, items: { $ref: '#/components/schemas/StoryName' } }
+        sources: { type: array, nullable: true, maxItems: 1000, items: { $ref: '#/components/schemas/StorySource' } }
+        check_last: { type: boolean, default: false }
+        published: { type: array, maxItems: 12, items: { $ref: '#/components/schemas/StoryLink' } }
+    StoryReference:
+      type: object
+      description: Zero-based index into links, forms, items, traces, denials, pledge_events, payments, expenses or style_uses of the referenced draft, according to the enclosing field. A published reference indexes the published list. Empty version for a non-published trace indexes author_traces.
+      required: [version, index]
+      properties:
+        published: { type: boolean }
+        version: { type: string }
+        index: { type: integer, minimum: 0 }
+        hop: { type: integer, minimum: 1, maximum: 2 }
+    StoryComparison:
+      type: object
+      required: [previous, current]
+      properties:
+        previous: { $ref: '#/components/schemas/StoryReference' }
+        current: { $ref: '#/components/schemas/StoryReference' }
+    StoryPremiseEvidence:
+      allOf:
+        - { $ref: '#/components/schemas/StoryEvidence' }
+        - type: object
+          properties:
+            due: { type: boolean }
+            unclear: { type: boolean }
+            terms: { type: array, maxItems: 8, items: { type: string }, description: Actual words in the current draft. A lexical cue alone does not prove a claim. }
+    StoryClosingActor:
+      type: object
+      description: Last exact mention of the actor requested for the ending. Zero end means no match. This is not proof of an action or a permanent alias.
+      required: [task, actor, start, end]
+      properties:
+        task: { type: string, maxLength: 40 }
+        actor: { type: string, maxLength: 6 }
+        name: { type: string, maxLength: 24 }
+        possessive: { type: string, maxLength: 40, description: "Exact possessive phrase such as 妹妹的学费 at the recorded mention, when present." }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, minimum: 0 }
+    StoryDraftResult:
+      type: object
+      required: [namespace, updates, selected, conflicts, truncated]
+      properties:
+        namespace: { type: string }
+        updates: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/StorySource' } }
+        selected: { type: array, maxItems: 12, items: { $ref: '#/components/schemas/StoryReference' } }
+        conflicts: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/StoryComparison' } }
+        agreements: { type: array, maxItems: 16, items: { $ref: '#/components/schemas/StoryComparison' } }
+        premise: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/StoryPremiseEvidence' } }
+        preferred: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/StoryReference' } }
+        shifts: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/StoryComparison' } }
+        direction_cues: { type: array, maxItems: 2, items: { $ref: '#/components/schemas/StoryEvidence' } }
+        closing_actor: { $ref: '#/components/schemas/StoryClosingActor' }
+        item_refs: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/StoryReference' } }
+        item_changes: { type: array, maxItems: 2, items: { $ref: '#/components/schemas/StoryComparison' } }
+        payment_refs: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/StoryReference' } }
+        payment_repeats: { type: array, maxItems: 1, items: { $ref: '#/components/schemas/StoryComparison' } }
+        receipt_echo: { $ref: '#/components/schemas/StoryReceipt' }
+        author_traces: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/StoryTrace' } }
+        trace_refs: { type: array, maxItems: 5, items: { $ref: '#/components/schemas/StoryReference' } }
+        trace_changes: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/StoryComparison' } }
+        role_answers: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/StoryRoleAnswer' } }
+        role_checks: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/StoryRoleCheck' } }
+        object_checks: { type: array, maxItems: 7, items: { $ref: '#/components/schemas/StoryObjectCheck' } }
+        assigned_actions: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/StoryAssignedAction' } }
+        denial_refs: { type: array, maxItems: 2, items: { $ref: '#/components/schemas/StoryReference' } }
+        expense_refs: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/StoryReference' } }
+        expense_checks: { type: array, maxItems: 2, items: { $ref: '#/components/schemas/StoryComparison' } }
+        continuity: { type: boolean, description: Confirms this projection ran story_continuity_v1 even when it found no evidence. }
+        pledges: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/StoryPledge' } }
+        style_repeats: { type: array, maxItems: 2, items: { $ref: '#/components/schemas/StoryStyleRepeat' } }
+        aliases: { type: object, additionalProperties: { type: string } }
+        truncated: { type: boolean }
+    StoryPolicyRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        source: { type: string, maxLength: 100000, description: Optional fixed adopted text for locating a unique whole sentence. }
+        characters: { type: array, nullable: true, maxItems: 500, items: { $ref: '#/components/schemas/StoryName' } }
+        claims:
+          type: array
+          nullable: true
+          maxItems: 500
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/StoryLink' }
+              - type: object
+                required: [id, quote]
+                properties:
+                  id: { type: string, minLength: 1, maxLength: 128 }
+                  quote: { type: string, minLength: 1, maxLength: 160 }
+                  locate: { type: boolean, default: false }
+    StoryPolicy:
+      type: object
+      required: [version, multiple, pair_state, aliases]
+      properties:
+        version: { type: integer, enum: [1] }
+        multiple: { type: array, items: { type: string } }
+        pair_state: { type: object, additionalProperties: { type: string } }
+        aliases: { type: object, additionalProperties: { type: string } }
+        cautions: { type: object, additionalProperties: { type: string, enum: [direction, negative, question, historical] } }
+        locations:
+          type: object
+          additionalProperties:
+            type: object
+            required: [start, end]
+            properties:
+              start: { type: integer, minimum: 0 }
+              end: { type: integer, minimum: 1 }
+    StoryPublished:
+      type: object
+      required: [refs, truncated]
+      properties:
+        truncated: { type: boolean }
+        refs:
+          type: array
+          maxItems: 32
+          items:
+            type: object
+            required: [hop]
+            oneOf:
+              - required: [edge_id]
+              - required: [node_id]
+            properties:
+              edge_id: { type: string }
+              node_id: { type: string }
+              hop: { type: integer, minimum: 1, maximum: 3 }
     GraphRetrieveRequest:
       type: object
       required: [query]
@@ -648,6 +1022,7 @@ components:
         seed_limit: { type: integer, minimum: 1, maximum: 100, default: 20 }
         result_limit: { type: integer, minimum: 1, maximum: 100, default: 20 }
         graph_depth: { type: integer, minimum: 0, maximum: 3, default: 1 }
+        relationship_limit: { type: integer, minimum: 0, maximum: 32, default: 0, description: Require snapshot_version and nonempty filters. Explicit links only without node_types or edge_types. }
     RetrievalGeneration:
       type: object
       required: [component, generation, algorithm, content_digest]
@@ -712,6 +1087,7 @@ components:
       type: object
       required: [resolved_snapshot_version, content_hash, mode_used, degraded, warnings, rerank, results]
       properties:
+        relationships: { $ref: '#/components/schemas/StoryPublished' }
         truncated: { type: boolean }
         truncation_reasons: { type: array, items: { type: string, enum: [SEED_LIMIT, RESULT_LIMIT, GRAPH_DEPTH, MAX_WORK_ITEMS] } }
         resolved_snapshot_version: { type: string }

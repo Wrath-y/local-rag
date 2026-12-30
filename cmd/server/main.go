@@ -247,6 +247,8 @@ func run() error {
 	v1.POST("/graphs/:namespace/traverse", h.TraverseGraph)
 	v1.POST("/graphs/:namespace/paths", h.PathsGraph)
 	v1.POST("/graphs/:namespace/retrieve", h.RetrieveGraph)
+	v1.POST("/graphs/:namespace/draft-context", h.DraftContext)
+	v1.POST("/graphs/:namespace/story-policy", h.StoryPolicy)
 	v1.GET("/tasks/:task_id", h.GetGraphTask)
 
 	// Core routes.
