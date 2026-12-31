@@ -701,6 +701,24 @@ components:
             action: { type: string }
             actor: { type: string }
             receiver: { type: string }
+    StorySceneCue:
+      type: object
+      required: [label, quote, start, end]
+      properties:
+        label: { type: string, maxLength: 16 }
+        quote: { type: string, maxLength: 300 }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, maximum: 100000 }
+    StoryPresence:
+      type: object
+      required: [actor, place, kind, quote, start, end]
+      properties:
+        actor: { type: string, maxLength: 24 }
+        place: { type: string, maxLength: 24 }
+        kind: { type: string, enum: [leave, present, return] }
+        quote: { type: string, maxLength: 140 }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, maximum: 100000 }
     StoryForm:
       allOf:
         - { $ref: '#/components/schemas/StorySpan' }
@@ -814,6 +832,27 @@ components:
         start: { type: integer, minimum: 0 }
         end: { type: integer, maximum: 8000 }
         observed: { $ref: '#/components/schemas/StoryObjectProof' }
+    StoryOrderCheck:
+      type: object
+      description: A paired order and payment request. Both citations, when present, belong to the same customer in the current candidate. No accounting entry is created.
+      required: [task, item, unit, paid_quantity, ordered_quantity]
+      properties:
+        task: { type: string, maxLength: 160 }
+        item: { type: string, maxLength: 12 }
+        unit: { type: string, maxLength: 1 }
+        paid_quantity: { type: integer, minimum: 1, maximum: 99 }
+        ordered_quantity: { type: integer, minimum: 1, maximum: 99 }
+        paid: { $ref: '#/components/schemas/StoryOrderProof' }
+        ordered: { $ref: '#/components/schemas/StoryOrderProof' }
+    StoryOrderProof:
+      type: object
+      required: [version, actor, quote, start, end]
+      properties:
+        version: { type: string, maxLength: 128 }
+        actor: { type: string, maxLength: 24 }
+        quote: { type: string, maxLength: 140 }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, maximum: 100000 }
     StoryObjectCheck:
       type: object
       description: Literal chapter request, optionally backed by a span from the current full text. Opportunity never denotes a completed action.
@@ -853,6 +892,11 @@ components:
       additionalProperties: false
       required: [version, number, hash]
       properties:
+        scene_exits: { type: array, maxItems: 2, items: { $ref: '#/components/schemas/StorySceneCue' } }
+        scene_visitors: { type: array, maxItems: 2, items: { $ref: '#/components/schemas/StorySceneCue' } }
+        scene_clipped: { type: boolean }
+        presence: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/StoryPresence' } }
+        presence_clipped: { type: boolean }
         number: { type: integer, minimum: 1, maximum: 1000 }
         version: { type: string, minLength: 1, maxLength: 128 }
         hash: { type: string, pattern: '^[a-f0-9]{64}$' }
@@ -924,6 +968,8 @@ components:
       type: object
       required: [namespace, updates, selected, conflicts, truncated]
       properties:
+        scene_warnings: { type: array, maxItems: 2, items: { $ref: '#/components/schemas/StoryComparison' } }
+        presence_conflicts: { type: array, maxItems: 2, items: { $ref: '#/components/schemas/StoryComparison' } }
         namespace: { type: string }
         updates: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/StorySource' } }
         selected: { type: array, maxItems: 12, items: { $ref: '#/components/schemas/StoryReference' } }
@@ -945,6 +991,7 @@ components:
         role_answers: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/StoryRoleAnswer' } }
         role_checks: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/StoryRoleCheck' } }
         object_checks: { type: array, maxItems: 7, items: { $ref: '#/components/schemas/StoryObjectCheck' } }
+        order_checks: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/StoryOrderCheck' } }
         assigned_actions: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/StoryAssignedAction' } }
         denial_refs: { type: array, maxItems: 2, items: { $ref: '#/components/schemas/StoryReference' } }
         expense_refs: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/StoryReference' } }

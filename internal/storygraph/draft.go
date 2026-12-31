@@ -15,6 +15,11 @@ const MaxSourceLinks = 16
 // DraftSource 只代表本次调用的有序版次。旧版次可以用本服务先前返回的
 // 投影替代全文。服务不会查询或写入任何正式图，也不信任它们是确认事实。
 type DraftSource struct {
+	SceneExits      []SceneCue    `json:"scene_exits,omitempty"`
+	SceneVisitors   []SceneCue    `json:"scene_visitors,omitempty"`
+	SceneClipped    bool          `json:"scene_clipped,omitempty"`
+	Presence        []Presence    `json:"presence,omitempty"`
+	PresenceClipped bool          `json:"presence_clipped,omitempty"`
 	Expenses        []Expense     `json:"expenses,omitempty"`
 	ExpensesClipped bool          `json:"expenses_clipped,omitempty"`
 	Denials         []RoleDenial  `json:"denials,omitempty"`
@@ -64,36 +69,39 @@ type Conflict struct {
 	Current  DraftRef `json:"current"`
 }
 type DraftResult struct {
-	AssignedActions []AssignedAction  `json:"assigned_actions,omitempty"`
-	ObjectChecks    []ObjectCheck     `json:"object_checks,omitempty"`
-	ExpenseRefs     []DraftRef        `json:"expense_refs,omitempty"`
-	ExpenseChecks   []Conflict        `json:"expense_checks,omitempty"`
-	DenialRefs      []DraftRef        `json:"denial_refs,omitempty"`
-	RoleChecks      []RoleCheck       `json:"role_checks,omitempty"`
-	StyleRepeats    []StyleRepeat     `json:"style_repeats,omitempty"`
-	Continuity      bool              `json:"continuity,omitempty"`
-	Pledges         []Pledge          `json:"pledges,omitempty"`
-	AuthorTraces    []Trace           `json:"author_traces,omitempty"`
-	TraceRefs       []DraftRef        `json:"trace_refs,omitempty"`
-	TraceChanges    []Conflict        `json:"trace_changes,omitempty"`
-	RoleAnswers     []RoleAnswer      `json:"role_answers,omitempty"`
-	ReceiptEcho     *Receipt          `json:"receipt_echo,omitempty"`
-	PaymentRefs     []DraftRef        `json:"payment_refs,omitempty"`
-	PaymentRepeats  []Conflict        `json:"payment_repeats,omitempty"`
-	Closing         *ClosingActor     `json:"closing_actor,omitempty"`
-	ItemRefs        []DraftRef        `json:"item_refs,omitempty"`
-	ItemChanges     []Conflict        `json:"item_changes,omitempty"`
-	DirectionCues   []Evidence        `json:"direction_cues,omitempty"`
-	Premise         []PremiseEvidence `json:"premise,omitempty"`
-	Preferred       []DraftRef        `json:"preferred,omitempty"`
-	Shifts          []Conflict        `json:"shifts,omitempty"`
-	Aliases         map[string]string `json:"aliases,omitempty"`
-	Agreements      []Conflict        `json:"agreements,omitempty"`
-	Namespace       string            `json:"namespace"`
-	Updates         []DraftSource     `json:"updates"`
-	Selected        []DraftRef        `json:"selected"`
-	Conflicts       []Conflict        `json:"conflicts"`
-	Truncated       bool              `json:"truncated"`
+	SceneWarnings     []Conflict        `json:"scene_warnings,omitempty"`
+	OrderChecks       []OrderCheck      `json:"order_checks,omitempty"`
+	PresenceConflicts []Conflict        `json:"presence_conflicts,omitempty"`
+	AssignedActions   []AssignedAction  `json:"assigned_actions,omitempty"`
+	ObjectChecks      []ObjectCheck     `json:"object_checks,omitempty"`
+	ExpenseRefs       []DraftRef        `json:"expense_refs,omitempty"`
+	ExpenseChecks     []Conflict        `json:"expense_checks,omitempty"`
+	DenialRefs        []DraftRef        `json:"denial_refs,omitempty"`
+	RoleChecks        []RoleCheck       `json:"role_checks,omitempty"`
+	StyleRepeats      []StyleRepeat     `json:"style_repeats,omitempty"`
+	Continuity        bool              `json:"continuity,omitempty"`
+	Pledges           []Pledge          `json:"pledges,omitempty"`
+	AuthorTraces      []Trace           `json:"author_traces,omitempty"`
+	TraceRefs         []DraftRef        `json:"trace_refs,omitempty"`
+	TraceChanges      []Conflict        `json:"trace_changes,omitempty"`
+	RoleAnswers       []RoleAnswer      `json:"role_answers,omitempty"`
+	ReceiptEcho       *Receipt          `json:"receipt_echo,omitempty"`
+	PaymentRefs       []DraftRef        `json:"payment_refs,omitempty"`
+	PaymentRepeats    []Conflict        `json:"payment_repeats,omitempty"`
+	Closing           *ClosingActor     `json:"closing_actor,omitempty"`
+	ItemRefs          []DraftRef        `json:"item_refs,omitempty"`
+	ItemChanges       []Conflict        `json:"item_changes,omitempty"`
+	DirectionCues     []Evidence        `json:"direction_cues,omitempty"`
+	Premise           []PremiseEvidence `json:"premise,omitempty"`
+	Preferred         []DraftRef        `json:"preferred,omitempty"`
+	Shifts            []Conflict        `json:"shifts,omitempty"`
+	Aliases           map[string]string `json:"aliases,omitempty"`
+	Agreements        []Conflict        `json:"agreements,omitempty"`
+	Namespace         string            `json:"namespace"`
+	Updates           []DraftSource     `json:"updates"`
+	Selected          []DraftRef        `json:"selected"`
+	Conflicts         []Conflict        `json:"conflicts"`
+	Truncated         bool              `json:"truncated"`
 }
 
 func validEvidence(e Evidence) bool {
@@ -124,6 +132,11 @@ func Draft(ctx context.Context, namespace string, req DraftRequest) (DraftResult
 	}
 	out.Aliases = map[string]string{}
 	out.Continuity = true
+	var orderSource DraftSource
+	if req.CheckLast {
+		orderSource = req.Sources[len(req.Sources)-1]
+	}
+	out.OrderChecks = orderChecks(req.ChapterTask, orderSource, g.names)
 	out.AssignedActions = actionAssignments(req, g.names)
 	questions, moreQuestions := objectChecks(req.ChapterTask)
 	out.ObjectChecks = questions
@@ -158,6 +171,7 @@ func Draft(ctx context.Context, namespace string, req DraftRequest) (DraftResult
 	var recentStyle styleWindow
 	money := paymentTrail{}
 	through := 0
+	var previousPresence DraftSource
 	// 只比较调用方从当前授权快照选出的资料。已发布来源优先于草稿，
 	// 正式资料自身不一致时不擅自择一，也不加入草稿的遍历结果。
 	confirmed := map[slot]active{}
@@ -220,6 +234,16 @@ func Draft(ctx context.Context, namespace string, req DraftRequest) (DraftResult
 			var clipped bool
 			s.Forms, clipped = forms(s.Text, g.names)
 			s.Truncated = s.Truncated || clipped
+			if s.SceneExits != nil || s.SceneVisitors != nil || s.SceneClipped {
+				return out, invalid
+			}
+			s.SceneExits, s.SceneVisitors, s.SceneClipped = sceneCues(s.Text)
+			s.Truncated = s.Truncated || s.SceneClipped
+			if s.Presence != nil || s.PresenceClipped {
+				return out, invalid
+			}
+			s.Presence, s.PresenceClipped = presenceUses(s.Text, g.names)
+			s.Truncated = s.Truncated || s.PresenceClipped
 			if s.Items != nil || s.ItemsClipped || s.Payments != nil || s.PaymentsClipped || s.Traces != nil || s.TracesClipped || s.PledgeEvents != nil || s.PledgesClipped || s.StyleUses != nil || s.Denials != nil || s.DenialsClipped || s.Expenses != nil || s.ExpensesClipped {
 				return out, invalid
 			}
@@ -243,6 +267,26 @@ func Draft(ctx context.Context, namespace string, req DraftRequest) (DraftResult
 		}
 		out.Truncated = out.Truncated || s.Truncated
 		candidate := req.CheckLast && i == len(req.Sources)-1
+		if !validSceneCues(s) {
+			return out, invalid
+		}
+		if candidate && previousPresence.Number+1 == s.Number {
+			out.SceneWarnings = compareSceneCues(previousPresence, s)
+		}
+		if !validPresenceSource(s, g.names) {
+			return out, invalid
+		}
+		if candidate && previousPresence.Number+1 == s.Number {
+			out.PresenceConflicts = presenceConflicts(previousPresence, s, g.names)
+			for _, pair := range out.PresenceConflicts {
+				for _, actor := range []string{previousPresence.Presence[pair.Previous.Index].Actor, s.Presence[pair.Current.Index].Actor} {
+					if canonical := g.names.resolve(actor); canonical != "" && canonical != actor {
+						out.Aliases[actor] = canonical
+					}
+				}
+			}
+		}
+		previousPresence = s
 		if !validStyleUses(s.StyleUses) || !denials.add(s, candidate, g.names) || !bills.add(s, g.names, req.Premise, candidate, &out) {
 			return out, invalid
 		}
